@@ -1,0 +1,16 @@
+# Render Blueprint: Tenger Travel landing page-ийг Render дээр байршуулах тохиргоо.
+# Render → New → Blueprint → энэ repo-г сонгоход доорх тохиргоог автоматаар уншина.
+services:
+  - type: web
+    name: tenger-travel-landing
+    runtime: python
+    plan: free                 # үнэгүй багц (15 минут хэрэглээгүй бол унтаж, дараагийн хүсэлтэд ~1 минутад сэрнэ)
+    region: singapore          # Монголд хамгийн ойр
+    branch: main
+    autoDeploy: true           # GitHub руу push хийх бүрд автоматаар шинэчилнэ
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 landing/server.py
+    healthCheckPath: /
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false            # утгыг энд бичихгүй — Render үүсгэх үед танаас асууна
