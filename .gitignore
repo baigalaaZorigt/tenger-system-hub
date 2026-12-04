@@ -1,0 +1,24 @@
+# ---- Нууц мэдээлэл: GitHub-д ХЭЗЭЭ Ч оруулахгүй ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Хэрэглэгчийн хувийн мэдээлэл ----
+# Landing page-ийн "Холбоо барих" маягтаар ирсэн нэр, утаснууд
+landing/messages.csv
+
+# ---- Python-ий түр файлууд ----
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# ---- Компьютер, засварлагчийн түр файлууд ----
+.DS_Store
+.vscode/
+.idea/
+*.log
+~$*
+.claude/settings.local.json
