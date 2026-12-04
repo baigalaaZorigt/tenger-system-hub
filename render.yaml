@@ -1,4 +1,4 @@
-# Render Blueprint: Tenger Travel landing page-ийг Render дээр байршуулах тохиргоо.
+# Render Blueprint: landing page (/) ба ажилтны самбар (/admin) нэг сервер дээр.
 # Render → New → Blueprint → энэ repo-г сонгоход доорх тохиргоог автоматаар уншина.
 services:
   - type: web
@@ -9,8 +9,16 @@ services:
     branch: main
     autoDeploy: true           # GitHub руу push хийх бүрд автоматаар шинэчилнэ
     buildCommand: pip install -r requirements.txt
-    startCommand: python3 landing/server.py
+    # 1 worker: нэвтрэлт, хязгаарын тоолуур нэг санах ойд байх ёстой. 8 thread зэрэг хүсэлт даана.
+    startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 60 --bind 0.0.0.0:$PORT
     healthCheckPath: /
     envVars:
+      # sync: false — утгыг энд бичихгүй, Render үүсгэх үед танаас асууна
       - key: OPENAI_API_KEY
-        sync: false            # утгыг энд бичихгүй — Render үүсгэх үед танаас асууна
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SECRET_KEY        # самбарын нэвтрэлтийн түлхүүр — Render өөрөө санамсаргүй үүсгэнэ
+        generateValue: true

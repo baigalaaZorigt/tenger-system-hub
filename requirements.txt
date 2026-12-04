@@ -1,2 +1,7 @@
-# Landing page (landing/server.py) зөвхөн Python-ий үндсэн сан ашигладаг.
-# Нэмэлт сан суулгах шаардлагагүй. Энэ файл нь платформ Python төсөл гэж танихад хэрэгтэй.
+# Landing page + ажилтны самбарт хэрэгтэй сангууд
+Flask>=3.1,<4
+requests>=2.32
+bcrypt>=4.2
+python-dotenv>=1.0
+openpyxl>=3.1
+gunicorn>=23

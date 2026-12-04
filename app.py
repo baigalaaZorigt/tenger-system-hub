@@ -19,8 +19,11 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
 app = Flask(__name__)
-app.secret_key = secrets.token_hex(32)  # самбар дахин асахад бүгд дахин нэвтэрнэ
+# SECRET_KEY өгөөгүй бол санамсаргүй түлхүүр үүсгэнэ (тэгвэл самбар дахин асахад бүгд дахин нэвтэрнэ)
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE="PORT" in os.environ,  # платформ дээр (https) cookie-г зөвхөн https-ээр
+                  SESSION_COOKIE_NAME="tt_admin", SESSION_COOKIE_PATH="/admin",
                   MAX_CONTENT_LENGTH=5 * 1024 * 1024)  # оруулах файл 5 MB-аас ихгүй
 
 EMAIL_RE = re.compile(r"^[^@\s'\"<>;]+@[^@\s'\"<>;]+\.[a-z]{2,}$")

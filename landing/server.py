@@ -1,7 +1,8 @@
-"""Tenger Travel landing page-ийн сервер.
+"""Tenger Travel landing page (Flask).
 
-Өөрийн компьютер дээр:  python3 landing/server.py  →  http://localhost:3000
-Интернэтэд (Render г.м.): платформ өгсөн PORT дээр, бүх хаягаас (0.0.0.0) хүсэлт хүлээж авна.
+Энэ файл дангаараа асахгүй — main.py нь landing page болон админ самбарыг нэг сервер дээр асаана:
+    /          → landing page (энэ файл)
+    /admin/... → ажилтны самбар (app.py)
 
 Түлхүүрүүд: OPENAI_API_KEY (заавал биш: OPENAI_MODEL).
   - Платформ дээр: "Environment Variables" хэсэгт бичнэ. .env файл хэрэггүй.
@@ -15,38 +16,25 @@
 import csv
 import json
 import os
-import posixpath
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections import defaultdict, deque
 from datetime import datetime
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, redirect, request, send_from_directory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PUBLIC = {"/", "/index.html"}  # зөвхөн нүүр хуудас болон assets/ хавтсыг нээнэ
+ASSETS = os.path.join(HERE, "assets")
 MESSAGES = os.path.join(HERE, "messages.csv")
-PORT = int(os.environ.get("PORT", 3000))         # платформ PORT өгвөл түүнийг, үгүй бол 3000
-HOST = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"  # платформ дээр бүх хаягаас, компьютер дээр зөвхөн өөрөөсөө
 
-
-def load_env(path):
-    """.env файлыг уншина (нэмэлт сан шаардахгүй). Аль хэдийн тохируулсан утгыг дарахгүй."""
-    if not os.path.exists(path):
-        return
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-
-
-load_env(os.path.join(HERE, "..", ".env"))
+load_dotenv(os.path.join(HERE, "..", ".env"))  # .env байхгүй бол юу ч хийхгүй, платформын утгыг дарахгүй
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")  # .env дээр OPENAI_MODEL=... гэж сольж болно
+
+app = Flask(__name__, static_folder=None)  # зөвхөн доор зааснаас өөр файл нээхгүй
+app.config["MAX_CONTENT_LENGTH"] = 20_000  # нэг хүсэлт 20 KB-аас ихгүй
 
 # ---------------------------------------------------------------
 # AI туслахын мэдлэг. Аяллын мэдээлэл: supabase_tours_staff.sql
@@ -129,85 +117,61 @@ def ask_openai(history):
     return data["choices"][0]["message"]["content"].strip()
 
 
-class Handler(SimpleHTTPRequestHandler):
-    def do_GET(self):
-        # "/assets/../server.py", "%2e%2e" гэх мэт хуурсан хаягийг эхлээд жинхэнэ хэлбэрт нь оруулна
-        path = posixpath.normpath(unquote(self.path.split("?", 1)[0].split("#", 1)[0]))
-        is_asset = path.startswith("/assets/") and os.path.isfile(os.path.join(HERE, path.lstrip("/")))
-        if path in PUBLIC or is_asset:  # зөвхөн нүүр хуудас ба assets/ доторх ФАЙЛ (хавтасны жагсаалт биш)
-            return super().do_GET()
-        self.send_error(404, "Not found")
-
-    def do_HEAD(self):
-        self.do_GET()
-
-    def do_POST(self):
-        if self.path == "/api/chat":
-            return self.chat()
-        if self.path != "/contact":
-            return self.send_error(404)
-        length = min(int(self.headers.get("Content-Length") or 0), 10_000)
-        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
-        get = lambda k, n: (form.get(k, [""])[0]).strip()[:n]
-        row = [datetime.now().strftime("%Y-%m-%d %H:%M"), get("name", 100),
-               get("phone", 20), get("tour", 100), get("message", 1000)]
-        if row[1] and row[2]:
-            new = not os.path.exists(MESSAGES)
-            with open(MESSAGES, "a", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                if new:
-                    w.writerow(["Огноо", "Нэр", "Утас", "Аялал", "Мессеж"])
-                w.writerow(row)
-        self.send_response(303)
-        self.send_header("Location", "/?sent=1#contact")
-        self.end_headers()
-
-    # ---------- AI туслах ----------
-    def visitor_ip(self):
-        """Платформ дээр хүсэлт дамжуулагчаар (proxy) дамжиж ирдэг тул жинхэнэ IP X-Forwarded-For-д байна."""
-        forwarded = self.headers.get("X-Forwarded-For", "")
-        if HOST == "0.0.0.0" and forwarded:
-            return forwarded.split(",")[0].strip()[:64]
-        return self.client_address[0]
-
-    def send_json(self, status, payload):
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def chat(self):
-        if not os.environ.get("OPENAI_API_KEY"):
-            return self.send_json(503, {"error": "AI туслах одоогоор тохируулагдаагүй байна. "
-                                                 "Түр хүлээгээрэй, эсвэл доорх маягтаар бидэнд бичээрэй."})
-        if rate_limited(self.visitor_ip()):
-            return self.send_json(429, {"error": "Түр амсхийе 🙂 Хэдэн минутын дараа дахин асуугаарай."})
-        try:
-            length = min(int(self.headers.get("Content-Length") or 0), 20_000)
-            incoming = json.loads(self.rfile.read(length) or b"{}").get("messages", [])
-            # Зөвхөн сүүлийн 10 мессеж, тус бүр 500 тэмдэгтээс ихгүй, зөвхөн user/assistant
-            history = [{"role": m["role"], "content": str(m["content"])[:500]}
-                       for m in incoming[-10:]
-                       if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")]
-        except (ValueError, TypeError, KeyError):
-            history = []
-        if not history or history[-1]["role"] != "user":
-            return self.send_json(400, {"error": "Асуултаа бичээд илгээгээрэй."})
-        try:
-            return self.send_json(200, {"reply": ask_openai(history)})
-        except urllib.error.HTTPError as e:
-            print(f"OpenAI алдаа: {e.code} {e.read()[:300]!r}")  # дэлгэрэнгүйг зөвхөн терминалд
-        except Exception as e:  # сүлжээ, хугацаа хэтрэх г.м.
-            print(f"OpenAI алдаа: {e!r}")
-        self.send_json(502, {"error": "Уучлаарай, яг одоо хариулж чадсангүй. Түр хүлээгээд дахин оролдоорой."})
+# ---------- Хуудас, зураг ----------
+@app.get("/")
+def home():
+    return send_from_directory(HERE, "index.html")
 
 
-if __name__ == "__main__":
-    server = ThreadingHTTPServer((HOST, PORT), partial(Handler, directory=HERE))
-    print(f"Tenger Travel landing page: {HOST}:{PORT}  (компьютер дээр: http://localhost:{PORT}, зогсоох: Ctrl+C)", flush=True)
-    print("AI туслах:", "бэлэн" if os.environ.get("OPENAI_API_KEY")
-          else "OPENAI_API_KEY алга (.env эсвэл платформын Environment Variables) — чат анхааруулга харуулна",
-          flush=True)
-    server.serve_forever()
+@app.get("/assets/<path:name>")
+def assets(name):
+    # send_from_directory нь "../" гэх мэт хуурсан хаягийг өөрөө хаадаг — зөвхөн assets/ доторх файл
+    return send_from_directory(ASSETS, name, max_age=3600)
+
+
+# ---------- Холбоо барих маягт ----------
+@app.post("/contact")
+def contact():
+    get = lambda k, n: request.form.get(k, "").strip()[:n]
+    row = [datetime.now().strftime("%Y-%m-%d %H:%M"), get("name", 100),
+           get("phone", 20), get("tour", 100), get("message", 1000)]
+    if row[1] and row[2]:
+        new = not os.path.exists(MESSAGES)
+        with open(MESSAGES, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["Огноо", "Нэр", "Утас", "Аялал", "Мессеж"])
+            w.writerow(row)
+    return redirect("/?sent=1#contact", code=303)
+
+
+# ---------- AI туслах ----------
+@app.post("/api/chat")
+def chat():
+    if not os.environ.get("OPENAI_API_KEY"):
+        return jsonify(error="AI туслах одоогоор тохируулагдаагүй байна. "
+                             "Түр хүлээгээрэй, эсвэл доорх маягтаар бидэнд бичээрэй."), 503
+    if rate_limited(request.remote_addr or "?"):  # main.py-ийн ProxyFix жинхэнэ IP-г өгнө
+        return jsonify(error="Түр амсхийе 🙂 Хэдэн минутын дараа дахин асуугаарай."), 429
+    incoming = (request.get_json(silent=True) or {}).get("messages", [])
+    if not isinstance(incoming, list):
+        incoming = []
+    # Зөвхөн сүүлийн 10 мессеж, тус бүр 500 тэмдэгтээс ихгүй, зөвхөн user/assistant
+    history = [{"role": m["role"], "content": str(m["content"])[:500]}
+               for m in incoming[-10:]
+               if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")]
+    if not history or history[-1]["role"] != "user":
+        return jsonify(error="Асуултаа бичээд илгээгээрэй."), 400
+    try:
+        return jsonify(reply=ask_openai(history))
+    except urllib.error.HTTPError as e:
+        print(f"OpenAI алдаа: {e.code} {e.read()[:300]!r}", flush=True)  # дэлгэрэнгүйг зөвхөн терминалд
+    except Exception as e:  # сүлжээ, хугацаа хэтрэх г.м.
+        print(f"OpenAI алдаа: {e!r}", flush=True)
+    return jsonify(error="Уучлаарай, яг одоо хариулж чадсангүй. Түр хүлээгээд дахин оролдоорой."), 502
+
+
+@app.errorhandler(404)
+@app.errorhandler(405)
+def not_found(e):
+    return "Хуудас олдсонгүй", e.code, {"Content-Type": "text/plain; charset=utf-8"}
