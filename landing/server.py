@@ -15,6 +15,7 @@
 import csv
 import json
 import os
+import posixpath
 import threading
 import time
 import urllib.error
@@ -23,7 +24,7 @@ from collections import defaultdict, deque
 from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = {"/", "/index.html"}  # зөвхөн нүүр хуудас болон assets/ хавтсыг нээнэ
@@ -130,8 +131,10 @@ def ask_openai(history):
 
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
-        if path in PUBLIC or path.startswith("/assets/"):
+        # "/assets/../server.py", "%2e%2e" гэх мэт хуурсан хаягийг эхлээд жинхэнэ хэлбэрт нь оруулна
+        path = posixpath.normpath(unquote(self.path.split("?", 1)[0].split("#", 1)[0]))
+        is_asset = path.startswith("/assets/") and os.path.isfile(os.path.join(HERE, path.lstrip("/")))
+        if path in PUBLIC or is_asset:  # зөвхөн нүүр хуудас ба assets/ доторх ФАЙЛ (хавтасны жагсаалт биш)
             return super().do_GET()
         self.send_error(404, "Not found")
 
