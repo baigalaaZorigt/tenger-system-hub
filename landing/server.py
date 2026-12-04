@@ -1,9 +1,15 @@
-"""Tenger Travel landing page-ийг http://localhost:3000 дээр асаана.
+"""Tenger Travel landing page-ийн сервер.
 
-Ажиллуулах:  python3 landing/server.py
+Өөрийн компьютер дээр:  python3 landing/server.py  →  http://localhost:3000
+Интернэтэд (Render г.м.): платформ өгсөн PORT дээр, бүх хаягаас (0.0.0.0) хүсэлт хүлээж авна.
+
+Түлхүүрүүд: OPENAI_API_KEY (заавал биш: OPENAI_MODEL).
+  - Платформ дээр: "Environment Variables" хэсэгт бичнэ. .env файл хэрэггүй.
+  - Өөрийн компьютер дээр: төслийн үндсэн хавтасны .env файлаас уншина.
+  Хоёулаа байвал платформын утга давуу эрхтэй. Түлхүүр browser руу хэзээ ч очихгүй.
+
 Холбоо барих маягтаар ирсэн хүсэлтүүд landing/messages.csv файлд хадгалагдана.
-"AI туслах" чат: асуултыг энэ сервер OpenAI руу илгээнэ. Түлхүүрийг .env файлын
-OPENAI_API_KEY-ээс уншина. Түлхүүр зөвхөн сервер дээр байна, browser руу хэзээ ч очихгүй.
+АНХААР: үнэгүй платформ дээр сервер дахин асах бүрд энэ файл устдаг.
 """
 
 import csv
@@ -22,7 +28,8 @@ from urllib.parse import parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = {"/", "/index.html"}  # зөвхөн нүүр хуудас болон assets/ хавтсыг нээнэ
 MESSAGES = os.path.join(HERE, "messages.csv")
-PORT = 3000
+PORT = int(os.environ.get("PORT", 3000))         # платформ PORT өгвөл түүнийг, үгүй бол 3000
+HOST = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"  # платформ дээр бүх хаягаас, компьютер дээр зөвхөн өөрөөсөө
 
 
 def load_env(path):
@@ -79,20 +86,28 @@ SYSTEM_PROMPT = f"""Чи бол Tenger Travel аяллын компанийн в
 
 АЯЛЛУУД:{TOURS}"""
 
-# Хэт олон хүсэлтээс хамгаалах (OpenAI-н төлбөр хэт өсөхөөс сэргийлнэ): 1 IP-ээс 10 минутад 20 асуулт
-CHAT_LIMIT, CHAT_WINDOW = 20, 600
+# Хэт олон хүсэлтээс хамгаалах (OpenAI-н төлбөр хэт өсөхөөс сэргийлнэ):
+#   - 1 хүн (IP) 10 минутад 20 асуулт
+#   - бүх хүн нийлээд 10 минутад 300 асуулт (IP-гээ хуурсан ч төлбөр хязгаартай байна)
+CHAT_LIMIT, CHAT_TOTAL_LIMIT, CHAT_WINDOW = 20, 300, 600
 chat_hits = defaultdict(deque)
 chat_lock = threading.Lock()
+ALL = "*"
 
 
 def rate_limited(ip):
     with chat_lock:
-        q = chat_hits[ip]
-        while q and q[0] < time.time() - CHAT_WINDOW:
-            q.popleft()
-        if len(q) >= CHAT_LIMIT:
+        now = time.time()
+        for key in (ip, ALL):
+            q = chat_hits[key]
+            while q and q[0] < now - CHAT_WINDOW:
+                q.popleft()
+        if len(chat_hits[ip]) >= CHAT_LIMIT or len(chat_hits[ALL]) >= CHAT_TOTAL_LIMIT:
             return True
-        q.append(time.time())
+        chat_hits[ip].append(now)
+        chat_hits[ALL].append(now)
+        for key in [k for k, q in chat_hits.items() if not q]:  # хоосон бичлэгийг цэвэрлэнэ
+            del chat_hits[key]
         return False
 
 
@@ -145,6 +160,13 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     # ---------- AI туслах ----------
+    def visitor_ip(self):
+        """Платформ дээр хүсэлт дамжуулагчаар (proxy) дамжиж ирдэг тул жинхэнэ IP X-Forwarded-For-д байна."""
+        forwarded = self.headers.get("X-Forwarded-For", "")
+        if HOST == "0.0.0.0" and forwarded:
+            return forwarded.split(",")[0].strip()[:64]
+        return self.client_address[0]
+
     def send_json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -157,7 +179,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not os.environ.get("OPENAI_API_KEY"):
             return self.send_json(503, {"error": "AI туслах одоогоор тохируулагдаагүй байна. "
                                                  "Түр хүлээгээрэй, эсвэл доорх маягтаар бидэнд бичээрэй."})
-        if rate_limited(self.client_address[0]):
+        if rate_limited(self.visitor_ip()):
             return self.send_json(429, {"error": "Түр амсхийе 🙂 Хэдэн минутын дараа дахин асуугаарай."})
         try:
             length = min(int(self.headers.get("Content-Length") or 0), 20_000)
@@ -180,8 +202,9 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=HERE))
-    print(f"Tenger Travel landing page: http://localhost:{PORT}  (зогсоох: Ctrl+C)")
+    server = ThreadingHTTPServer((HOST, PORT), partial(Handler, directory=HERE))
+    print(f"Tenger Travel landing page: {HOST}:{PORT}  (компьютер дээр: http://localhost:{PORT}, зогсоох: Ctrl+C)", flush=True)
     print("AI туслах:", "бэлэн" if os.environ.get("OPENAI_API_KEY")
-          else ".env дээр OPENAI_API_KEY алга — чат анхааруулга харуулна")
+          else "OPENAI_API_KEY алга (.env эсвэл платформын Environment Variables) — чат анхааруулга харуулна",
+          flush=True)
     server.serve_forever()
