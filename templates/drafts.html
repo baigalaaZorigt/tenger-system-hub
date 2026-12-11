@@ -59,7 +59,11 @@
           {% for s in d.slides %}
             {% if s.link %}
               <a class="slide" href="{{ s.link }}" target="_blank" rel="noopener noreferrer" title="Слайд {{ loop.index }}-г нээх">
-                {% if s.thumb %}<img src="{{ s.thumb }}" alt="Слайд {{ loop.index }}" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+                <span class="slide-fallback">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>
+                  Drive-д нээх ↗
+                </span>
+                {% if s.thumb %}<img src="{{ s.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}
                 <span class="slide-no">{{ loop.index }}</span>
               </a>
             {% else %}

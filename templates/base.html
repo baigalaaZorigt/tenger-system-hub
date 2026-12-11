@@ -124,9 +124,11 @@
     .slides-label { margin-top: 14px; font: 600 12px var(--heading); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
     .slides { display: flex; gap: 10px; margin-top: 8px; overflow-x: auto; padding-bottom: 4px; }
     .slide { position: relative; flex: 0 0 120px; height: 120px; border-radius: 10px; border: 1px solid var(--line); background: var(--neutral); overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; text-decoration: none; }
-    .slide img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: var(--neutral); }
+    .slide-fallback { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+    a.slide:hover .slide-fallback { color: var(--primary); }
     a.slide:hover { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(58, 180, 238, .25); }
-    .slide-no { position: absolute; top: 6px; left: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--white); font: 600 12px/22px var(--heading); text-align: center; }
+    .slide-no { z-index: 1; position: absolute; top: 6px; left: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--white); font: 600 12px/22px var(--heading); text-align: center; }
     .slide-empty { flex-direction: column; }
     .visual-text { white-space: pre-line; margin-top: 8px; font-size: 14px; color: #1E2F52; background: var(--neutral); border-radius: 10px; padding: 12px 14px; }
     .dropzone { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 36px 20px; border: 2px dashed var(--secondary); border-radius: 14px; background: var(--neutral); cursor: pointer; text-align: center; }
