@@ -1,7 +1,7 @@
 -- =========================================================
 -- supabase_publish.sql
 -- Постыг Facebook-т нийтэлсэн гэж тэмдэглэхэд хэрэгтэй өөрчлөлт:
---   • status баганад зөвхөн draft / ready / rejected / published утга зөвшөөрнө
+--   • status баганад зөвхөн draft / ready / approved / rejected / published утга зөвшөөрнө
 --   • fb_post_id, published_at, poster_id гэсэн шинэ баганууд
 --   • "draft\n" гэх мэт илүү зай, мөр шилжилттэй төлөвийг цэвэрлэнэ
 -- Supabase → SQL Editor дээр бүхэлд нь хуулж "Run" дарна.
@@ -10,7 +10,7 @@
 
 -- 1. Багана нэмэх (байгаа бол алгасна)
 alter table public.content_drafts
-  add column if not exists status       text not null default 'draft',  -- draft / ready / rejected / published
+  add column if not exists status       text not null default 'draft',  -- draft / ready / approved / rejected / published
   add column if not exists fb_post_id   text,         -- Facebook дээрх постын дугаар, жишээ: 1234567890_9876543210
   add column if not exists published_at timestamptz,  -- нийтэлсэн огноо, цаг
   add column if not exists poster_id    text;         -- нэг постерын слайдууд ижил poster_id-тай байна
@@ -43,7 +43,7 @@ end $$;
 
 alter table public.content_drafts
   add constraint content_drafts_status_check
-  check (status in ('draft', 'ready', 'rejected', 'published'));
+  check (status in ('draft', 'ready', 'approved', 'rejected', 'published'));
 
 -- Анхаар: fb_post_id-д unique хязгаарлалт тавихгүй — нэг постерын бүх слайд
 -- Facebook дээрх нэг постын дугаартай байдаг.

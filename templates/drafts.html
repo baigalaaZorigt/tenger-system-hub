@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block title %}Контент{% endblock %}
-{% set status_mn = {'draft': 'Хүлээгдэж буй', 'ready': 'Батлагдсан', 'rejected': 'Татгалзсан', 'published': 'Нийтлэгдсэн'} %}
+{% set status_mn = {'draft': 'Хүлээгдэж буй', 'ready': 'Батлагдсан', 'approved': 'Батлагдсан', 'rejected': 'Татгалзсан', 'published': 'Нийтлэгдсэн'} %}
 {% set platform_mn = {'facebook': 'Фэйсбүүк', 'instagram': 'Инстаграм', 'tiktok': 'ТикТок', 'youtube': 'Ютүб', 'twitter': 'Твиттер', 'x': 'Икс'} %}
 {% set format_mn = {'static post': 'Нэг зурагтай пост', 'carousel': 'Карусель', 'reel': 'Рийл', 'reels': 'Рийл', 'story': 'Стори', 'video': 'Видео'} %}
 {% block content %}

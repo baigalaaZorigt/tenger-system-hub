@@ -365,7 +365,23 @@ def import_plan_confirm():
     return redirect(url_for("drafts"))
 
 
-DRAFT_ACTIONS = {"approve": ("ready", "Пост батлагдлаа."), "reject": ("rejected", "Пост татгалзагдлаа.")}
+DRAFT_ACTIONS = {"approve": ("approved", "Пост батлагдлаа."), "reject": ("rejected", "Пост татгалзагдлаа.")}
+DONE_STATUSES = "not.in.(ready,approved,rejected,published)"  # эдгээр төлөвтэй мөрийг дахин солихгүй
+
+
+def notify_n8n(content_id):
+    """Батлагдсан постын content_id-г n8n руу илгээнэ. Амжилттай бол True."""
+    url = os.environ.get("N8N_WEBHOOK_URL", "").strip()
+    if not url:
+        print("N8N_WEBHOOK_URL тохируулаагүй тул n8n руу илгээсэнгүй.", flush=True)
+        return False
+    try:
+        r = requests.post(url, json={"content_id": content_id}, timeout=10)
+        r.raise_for_status()
+        return True
+    except requests.RequestException as e:
+        print(f"n8n алдаа ({content_id}): {e!r}", flush=True)  # дэлгэрэнгүйг зөвхөн терминалд
+        return False
 
 
 @app.route("/drafts/<uuid:draft_id>/status", methods=["POST"])
@@ -380,21 +396,26 @@ def change_draft_status(draft_id):
     row = get_row("content_drafts", draft_id)
     if not row:
         return redirect(url_for("drafts"))
-    # Постерын бүх слайдыг хамт солино (poster_id эсвэл content_id ижил мөрүүд)
-    col, _, value = group_key(row).partition(":")
-    siblings = supabase_get("content_drafts", {"select": "id,status", col: f"eq.{value}"})
-    # Зөвхөн «Хүлээгдэж буй» слайдыг солино (хоёр хүн зэрэг дарвал давхар солигдохгүй)
-    ids = [r["id"] for r in siblings if clean_status(r.get("status")) == "draft"]
+    # Ижил content_id-тай бүх мөрийг (постерын бүх слайдыг) хамт солино.
+    # content_id байхгүй бол зөвхөн энэ мөрийг.
+    content_id = (row.get("content_id") or "").strip()
+    match = {"content_id": f"eq.{content_id}"} if content_id else {"id": f"eq.{draft_id}"}
     data = {"status": new_status}
     if "updated_at" in row:  # Supabase дээр энэ багана байвал л шинэчилнэ
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    # Өөр хүн энэ хооронд баталсан/татгалзсан бол дахин солихгүй
-    guard = {"id": f"in.({','.join(ids)})", "status": "not.in.(ready,rejected,published)"}
-    changed = supabase_patch("content_drafts", guard, data) if ids else []
-    if changed:
-        flash(message, "success")
-    else:
+    # Өөр хүн энэ хооронд баталсан/татгалзсан мөрийг дахин солихгүй
+    changed = supabase_patch("content_drafts", {**match, "status": DONE_STATUSES}, data)
+    if not changed:
         flash("Энэ постын төлөв аль хэдийн өөрчлөгдсөн байна.", "error")
+    elif action == "approve" and content_id:
+        if notify_n8n(content_id):
+            flash(f"{message} n8n руу мэдэгдлээ.", "success")
+        else:
+            flash(f"{message} Гэхдээ n8n руу мэдэгдэж чадсангүй — n8n-ийн тохиргоог шалгана уу.", "error")
+    elif action == "approve":
+        flash(f"{message} Постын дугаар (content_id) байхгүй тул n8n руу илгээсэнгүй.", "error")
+    else:
+        flash(message, "success")
     return redirect(url_for("drafts") + f"#draft-{draft_id}")
 
 

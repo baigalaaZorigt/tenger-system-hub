@@ -20,5 +20,7 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
+      - key: N8N_WEBHOOK_URL   # «Батлах» дарахад content_id илгээх n8n webhook
+        sync: false
       - key: SECRET_KEY        # самбарын нэвтрэлтийн түлхүүр — Render өөрөө санамсаргүй үүсгэнэ
         generateValue: true
