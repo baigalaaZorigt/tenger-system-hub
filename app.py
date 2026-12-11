@@ -114,7 +114,6 @@ def logout():
     return redirect(url_for("login"))
 
 
-DRAFT_COLS = "id,title,body,platform,status,created_at"
 PLAN_COLS = "content_id,publish_date,format,visual_idea"
 
 
@@ -129,16 +128,73 @@ def plan_columns_ready():
         raise
 
 
+DRIVE_ID_RE = re.compile(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})")
+
+
+def clean_status(v):
+    """Supabase-д "draft\\n" гэх мэт илүү зай, мөр шилжилттэй орсон төлөвийг цэвэрлэнэ."""
+    return (v or "draft").strip().lower()
+
+
+def group_key(row):
+    """Нэг постерын слайдуудыг нэгтгэх түлхүүр: poster_id → content_id → мөр өөрөө."""
+    for col in ("poster_id", "content_id"):
+        if row.get(col):
+            return f"{col}:{row[col]}"
+    return f"id:{row['id']}"
+
+
+def slide_of(row):
+    """Нэг мөрийг нэг слайд болгоно. Google Drive линк бол жижиг зургийг нь харуулна."""
+    link = (row.get("view_link") or "").strip()
+    if not link.lower().startswith(("https://", "http://")):
+        link = ""  # javascript: гэх мэт аюултай линкийг харуулахгүй
+    m = DRIVE_ID_RE.search(link)
+    thumb = f"https://drive.google.com/thumbnail?id={m.group(1)}&sz=w400" if m else ""
+    return {"id": row["id"], "link": link, "thumb": thumb}
+
+
+def build_posters(rows):
+    """Мөрүүдийг постер (карт) болгон бүлэглэнэ. Нэг карт = нэг постер, дотор нь слайдууд."""
+    groups = {}
+    for r in rows:
+        r["status"] = clean_status(r.get("status"))
+        groups.setdefault(group_key(r), []).append(r)
+
+    posters = []
+    for key, items in groups.items():
+        # Слайдын дараалал: slide_no байвал түүгээр, үгүй бол үүссэн огноогоор
+        items.sort(key=lambda r: (r.get("slide_no") or 0, r.get("created_at") or "", r["id"]))
+        first = items[0]
+        # Гарчиг олон мөртэй (бүтэн постын текст) бол эхний мөрийг гарчиг, үлдсэнийг бичвэр болгоно
+        title, _, rest = (first.get("title") or "").strip().partition("\n")
+        statuses = {r["status"] for r in items}
+        pick = lambda col: next((r[col] for r in items if r.get(col)), None)
+        posters.append({
+            "key": key,
+            "id": first["id"],  # Батлах/Татгалзах товч энэ мөрөөр бүх слайдыг олно
+            "title": title.strip() or "(Гарчиггүй)",
+            "status": first["status"] if len(statuses) == 1 else "mixed",
+            "platform": pick("platform"), "format": pick("format"),
+            "content_id": pick("content_id"), "publish_date": pick("publish_date"),
+            "created_at": pick("created_at"), "published_at": pick("published_at"),
+            "fb_post_id": pick("fb_post_id"), "body": pick("body") or rest.strip() or None, "visual_idea": pick("visual_idea"),
+            "slides": [slide_of(r) for r in items],
+        })
+    # Нийтлэх огноогоор өсөхөөр (огноогүйг сүүлд), дараа нь шинэ нь эхэндээ
+    posters.sort(key=lambda p: p["created_at"] or "", reverse=True)
+    posters.sort(key=lambda p: (p["publish_date"] is None, p["publish_date"] or ""))
+    return posters
+
+
 @app.route("/")
 @login_required
 def drafts():
     ready = plan_columns_ready()
-    if ready:
-        rows = supabase_get("content_drafts", {"select": f"{DRAFT_COLS},{PLAN_COLS}",
-                                               "order": "publish_date.asc.nullslast,created_at.desc"})
-    else:
-        rows = supabase_get("content_drafts", {"select": DRAFT_COLS, "order": "created_at.desc"})
-    return render_template("drafts.html", drafts=rows, plan_ready=ready)
+    # select=* — Supabase дээр байхгүй багана нэрлэж алдаа гаргахгүйн тулд байгаа бүх баганыг авна
+    rows = supabase_get("content_drafts", {"select": "*"})
+    posters = build_posters(rows)
+    return render_template("drafts.html", posters=posters, slide_total=len(rows), plan_ready=ready)
 
 
 # ---------------------------------------------------------
@@ -321,12 +377,20 @@ def change_draft_status(draft_id):
         return redirect(url_for("drafts"))
 
     new_status, message = DRAFT_ACTIONS[action]
-    # Зөвхөн «Хүлээгдэж буй» постыг солино (хоёр хүн зэрэг дарвал давхар солигдохгүй)
-    changed = supabase_patch(
-        "content_drafts",
-        {"id": f"eq.{draft_id}", "status": "eq.draft"},
-        {"status": new_status, "updated_at": datetime.now(timezone.utc).isoformat()},
-    )
+    row = get_row("content_drafts", draft_id)
+    if not row:
+        return redirect(url_for("drafts"))
+    # Постерын бүх слайдыг хамт солино (poster_id эсвэл content_id ижил мөрүүд)
+    col, _, value = group_key(row).partition(":")
+    siblings = supabase_get("content_drafts", {"select": "id,status", col: f"eq.{value}"})
+    # Зөвхөн «Хүлээгдэж буй» слайдыг солино (хоёр хүн зэрэг дарвал давхар солигдохгүй)
+    ids = [r["id"] for r in siblings if clean_status(r.get("status")) == "draft"]
+    data = {"status": new_status}
+    if "updated_at" in row:  # Supabase дээр энэ багана байвал л шинэчилнэ
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+    # Өөр хүн энэ хооронд баталсан/татгалзсан бол дахин солихгүй
+    guard = {"id": f"in.({','.join(ids)})", "status": "not.in.(ready,rejected,published)"}
+    changed = supabase_patch("content_drafts", guard, data) if ids else []
     if changed:
         flash(message, "success")
     else:
