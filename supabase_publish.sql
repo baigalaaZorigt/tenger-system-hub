@@ -2,7 +2,7 @@
 -- supabase_publish.sql
 -- Постыг Facebook-т нийтэлсэн гэж тэмдэглэхэд хэрэгтэй өөрчлөлт:
 --   • status баганад зөвхөн draft / ready / approved / rejected / published утга зөвшөөрнө
---   • fb_post_id, published_at, poster_id гэсэн шинэ баганууд
+--   • fb_post_id, published_at гэсэн шинэ баганууд
 --   • "draft\n" гэх мэт илүү зай, мөр шилжилттэй төлөвийг цэвэрлэнэ
 -- Supabase → SQL Editor дээр бүхэлд нь хуулж "Run" дарна.
 -- Хэдэн ч удаа ажиллуулж болно. Одоо байгаа постууд устахгүй.
@@ -12,11 +12,11 @@
 alter table public.content_drafts
   add column if not exists status       text not null default 'draft',  -- draft / ready / approved / rejected / published
   add column if not exists fb_post_id   text,         -- Facebook дээрх постын дугаар, жишээ: 1234567890_9876543210
-  add column if not exists published_at timestamptz,  -- нийтэлсэн огноо, цаг
-  add column if not exists poster_id    text;         -- нэг постерын слайдууд ижил poster_id-тай байна
+  add column if not exists published_at timestamptz;  -- нийтэлсэн огноо, цаг
+-- Нэг постерын слайдууд ижил content_id-тай байна (тусдаа poster_id багана хэрэглэхгүй).
 
 -- Нэг постерын слайдуудыг хурдан олох
-create index if not exists content_drafts_poster_id_idx on public.content_drafts (poster_id);
+create index if not exists content_drafts_content_id_idx on public.content_drafts (content_id);
 
 -- Төлөвийн урд, хойно илүү зай/мөр шилжилт ("draft\n") байвал арилгаж, жижиг үсэг болгоно.
 -- Үгүй бол доорх хязгаарлалт эдгээр мөрийг "буруу утга" гэж үзээд алдаа өгнө.

@@ -137,11 +137,9 @@ def clean_status(v):
 
 
 def group_key(row):
-    """Нэг постерын слайдуудыг нэгтгэх түлхүүр: poster_id → content_id → мөр өөрөө."""
-    for col in ("poster_id", "content_id"):
-        if row.get(col):
-            return f"{col}:{row[col]}"
-    return f"id:{row['id']}"
+    """Нэг постерын слайдуудыг нэгтгэх түлхүүр: content_id (байхгүй бол мөр өөрөө)."""
+    cid = (row.get("content_id") or "").strip()
+    return f"content_id:{cid}" if cid else f"id:{row['id']}"
 
 
 def slide_of(row):
